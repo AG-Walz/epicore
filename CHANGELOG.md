@@ -4,6 +4,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased
+
+### Added
+- Support several evidence files and proteomes in one run by repeating --evidence_file and --reference_proteome ([#23](https://github.com/AG-Walz/epicore/issues/23)).
+- With --mapping, write one pep_cores_mapping_<NUMBER>_<EVIDENCE_FILE>.tsv per evidence file, which keeps all rows and values of the evidence file ([#23](https://github.com/AG-Walz/epicore/issues/23)).
+- Add epitopes_per_sample.csv with the number of unique epitopes per sample and condition ([#23](https://github.com/AG-Walz/epicore/issues/23)).
+
+### Changed
+- Use the first instead of the last sequence if an accession has different sequences in the proteome, and log a warning.
+- Ignore decoys in the proteome.
+
+### Fixed
+- Fix crash for evidence files without peptides or without peptides that map to the proteome.
+
+
 ## v1.0.1 - 2026/04/16
 
 ### Fixed

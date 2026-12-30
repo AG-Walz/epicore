@@ -1,12 +1,18 @@
 import os
 import pandas as pd
+import polars as pl
 import ast
 import click
 import logging
 
 from . import __version__
 from epicore_utils.modules.compute_cores import compute_consensus_epitopes
-from epicore_utils.modules.map_result import map_pep_core, gen_epitope_df
+from epicore_utils.modules.map_result import (
+    count_epitopes,
+    gen_epitope_df,
+    map_evidence_files,
+    map_pep_core,
+)
 from epicore_utils.modules.visualize_protein import (
     plot_protein_landscape,
     plot_peptide_length_dist,
@@ -14,7 +20,11 @@ from epicore_utils.modules.visualize_protein import (
     qc_plots,
     create_html,
 )
-from epicore_utils.modules.parse_input import parse_input, proteome_to_dict
+from epicore_utils.modules.parse_input import (
+    parse_input,
+    proteome_to_dict,
+    read_evidence_files,
+)
 from epicore_utils.modules.generate_report import gen_report
 
 logger = logging.getLogger(__name__)
@@ -51,8 +61,8 @@ class InputParameter(object):
             containing the end position of peptides in proteins.
         html (bool, optional): Boolean indicating if a html version of the
             plots should be generated.
-        proteome_dict (dict): The specified fasta loaded in a dictionary.
-        reference_proteome (str): Path to the specified proteome.
+        proteome_dict (dict): The specified fastas loaded in a dictionary.
+        reference_proteome (tuple): Paths to the specified proteomes.
         sample_column (str): The header of the sample column.
         strict (bool, optional): Boolean indicating if the strict mode should be
             run.
@@ -117,7 +127,9 @@ class InputParameter(object):
 
 @click.version_option(__version__, "--version", "-V")
 @click.group()
-@click.option("--reference_proteome", type=click.Path(exists=True), required=True)
+@click.option(
+    "--reference_proteome", type=click.Path(exists=True), required=True, multiple=True
+)
 @click.option("--out_dir", type=click.Path(), required=True)
 @click.pass_context
 def main(ctx, reference_proteome, out_dir):
@@ -145,7 +157,9 @@ def main(ctx, reference_proteome, out_dir):
 @click.option("--included", is_flag=True)
 @click.option("--QC", is_flag=True)
 @click.command()
-@click.option("--evidence_file", type=click.Path(exists=True), required=True)
+@click.option(
+    "--evidence_file", type=click.Path(exists=True), required=True, multiple=True
+)
 @click.pass_context
 def generate_epicore_csv(
     ctx,
@@ -204,7 +218,7 @@ def generate_epicore_csv(
     )
     logger.info(f"Starting epicore run (version: {__version__}) ")
     logger.info(
-        f"Parameter: min_epi_length:{min_epi_length}, min_overlap:{min_overlap}, max_step_size:{max_step_size}, max_group_len:{max_group_len}, strict:{strict}, evidence_file:{evidence_file}, fasta_file:{ctx.obj.reference_proteome}, included:{included}, QC:{qc}"
+        f"Parameter: min_epi_length:{min_epi_length}, min_overlap:{min_overlap}, max_step_size:{max_step_size}, max_group_len:{max_group_len}, strict:{strict}, evidence_file:{', '.join(evidence_file)}, fasta_file:{', '.join(ctx.obj.reference_proteome)}, included:{included}, QC:{qc}"
     )
 
     # ----------------------
@@ -244,9 +258,22 @@ def generate_epicore_csv(
     )
     protein_df.to_csv(f"{ctx.obj.out_dir}/epicore_result.csv")
 
+    count_epitopes(
+        evidence_file, protein_df, ctx.obj.sample_column, ctx.obj.condition_column
+    ).to_csv(f"{ctx.obj.out_dir}/epitopes_per_sample.csv", index=False)
+
     if mapping:
+        mapped_dfs = map_evidence_files(evidence_file, protein_df, ctx.obj.delimiter)
+        for number, (path, mapped_df) in enumerate(zip(evidence_file, mapped_dfs), 1):
+            name = os.path.splitext(os.path.basename(path))[0]
+            mapped_df.write_csv(
+                f"{ctx.obj.out_dir}/pep_cores_mapping_{number}_{name}.tsv",
+                separator="\t",
+            )
+
+    if mapping and len(evidence_file) == 1:
         pep_cores_mapping = map_pep_core(
-            evidence_file,
+            evidence_file[0],
             protein_df,
             ctx.obj.seq_column,
             ctx.obj.protacc_column,
@@ -268,30 +295,16 @@ def generate_epicore_csv(
     epitope_df = gen_epitope_df(protein_df)
     epitope_df.to_csv(f"{ctx.obj.out_dir}/epitopes.csv")
 
-    if qc:
+    if qc and epitope_df.empty:
+        logger.warning("No epitopes were computed, the QC plots are skipped.")
+    elif qc:
         # plot intern vs extern ratio and consensus sequence coverage
         qc_plots(protein_df, f"{ctx.obj.out_dir}")
 
-    ext = os.path.splitext(evidence_file)[1]
-    if ext == ".csv":
-        evidence_df = pd.read_csv(
-            evidence_file,
-            delimiter=",",
-            usecols=[ctx.obj.seq_column, ctx.obj.protacc_column],
-        )
-    elif ext == ".tsv":
-        evidence_df = pd.read_csv(
-            evidence_file,
-            delimiter="\t",
-            usecols=[ctx.obj.seq_column, ctx.obj.protacc_column],
-        )
-    elif ext == ".xlsx":
-        evidence_df = pd.read_excel(
-            evidence_file, usecols=[ctx.obj.seq_column, ctx.obj.protacc_column]
-        )
-    evidence_df[ctx.obj.protacc_column] = evidence_df[ctx.obj.protacc_column].apply(
-        lambda accessions: accessions.split(ctx.obj.delimiter)
-    )
+    evidence_df = pl.concat(
+        df.select(pl.col(ctx.obj.seq_column).cast(pl.String))
+        for df in read_evidence_files(evidence_file)
+    ).to_pandas()
 
     # plot number of peptides per peptide group
     fig = plot_core_mapping_peptides_hist(epitope_df)
@@ -316,7 +329,7 @@ def generate_epicore_csv(
         create_html(f"{ctx.obj.out_dir}/length_distributions.html")
 
         # summarize some results
-        if ctx.obj.report:
+        if ctx.obj.report and not epitope_df.empty:
             gen_report(
                 f"http://localhost:8000/{ctx.obj.out_dir}/length_distributions.svg",
                 f"http://localhost:8000/{ctx.obj.out_dir}/epitope_intensity_hist.svg",
@@ -325,7 +338,7 @@ def generate_epicore_csv(
                 epitopes,
                 n_removed_peps,
                 ctx,
-                evidence_file,
+                ", ".join(evidence_file),
                 f"{ctx.obj.out_dir}/epicore_result.csv",
             )
 

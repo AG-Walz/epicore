@@ -22,6 +22,6 @@ jobs:
           python -m pip install pytest
 
       - name: test epicore
-        run: pytest tests/epicore_test.py
+        run: pytest tests/epicore_test.py tests/multiple_inputs_test.py
 
     
