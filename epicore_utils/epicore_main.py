@@ -131,7 +131,7 @@ def main(ctx, reference_proteome, out_dir):
 @click.option("--sample_column", type=click.STRING, required=True)
 @click.option("--protacc_column", type=click.STRING, required=True)
 @click.option("--condition_column", type=click.STRING, required=True)
-@click.option("--intensity_column", type=click.STRING)
+# @click.option("--intensity_column", type=click.STRING)
 @click.option("--delimiter", type=click.STRING, required=True)
 @click.option("--mod_pattern", type=click.STRING)
 @click.option("--prot_accession", type=click.STRING)
@@ -155,7 +155,7 @@ def generate_epicore_csv(
     max_step_size,
     seq_column,
     protacc_column,
-    intensity_column,
+    # intensity_column,
     delimiter,
     mod_pattern,
     prot_accession,
@@ -178,7 +178,7 @@ def generate_epicore_csv(
         max_step_size,
         seq_column,
         protacc_column,
-        intensity_column,
+        None,  # intensity_column
         delimiter,
         mod_pattern,
         ctx.obj.out_dir,
