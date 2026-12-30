@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Removed
-- The parameter --intensity_column, since the intensity column is not supported since v0.1.8 ([#21](https://github.com/AG-Walz/epicore/issues/21)).
+- The parameter --intensity_column, since the intensity column is not supported since v0.1.8 ([#22](https://github.com/AG-Walz/epicore/pull/22), [#21](https://github.com/AG-Walz/epicore/issues/21)).
 
 
 ## v1.0.1 - 2026/04/16
