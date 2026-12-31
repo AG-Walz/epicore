@@ -555,10 +555,10 @@ def prot_pep_link(
             pl.col("peptide_index").cast(pl.List(pl.List(pl.Int64)))
         )
         proteins_df = proteins_df.with_columns(
-            pl.col("sample").cast(pl.List(pl.String))
+            pl.concat_list(pl.col("sample").cast(pl.String))
         )
         proteins_df = proteins_df.with_columns(
-            pl.col("condition").cast(pl.List(pl.String))
+            pl.concat_list(pl.col("condition").cast(pl.String))
         )
 
         if len(threading.enumerate()) > 1:
