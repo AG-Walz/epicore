@@ -7,10 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Added
-- Support several evidence files and proteomes in one run by repeating --evidence_file and --reference_proteome ([#23](https://github.com/AG-Walz/epicore/issues/23)).
+- Support several evidence files and proteomes in one run by repeating --evidence_file and --reference_proteome ([#25](https://github.com/AG-Walz/epicore/pull/25), [#23](https://github.com/AG-Walz/epicore/issues/23)).
 
 ### Fixed
-- Fix crash for evidence files without peptides or without peptides that map to the proteome.
+- Fix crash for evidence files without peptides or without peptides that map to the proteome ([#25](https://github.com/AG-Walz/epicore/pull/25)).
 
 
 ## v1.0.1 - 2026/04/16
