@@ -79,47 +79,28 @@ def evidence_files(tmp_path):
 @pytest.mark.parametrize("positions", [True, False])
 def test_several_files_equal_merged_file(tmp_path, evidence_files, positions):
     merged = write(tmp_path / "merged.tsv", HEADER + "".join(ROWS_ONE + ROWS_TWO))
-    several_dir = run(tmp_path, evidence_files, positions=positions)
-    merged_dir = run(tmp_path, [merged], positions=positions, out="out_merged")
-    for name in ["epitopes.csv", "epicore_result.csv", "epitopes_per_sample.csv"]:
+    several_dir = run(tmp_path, evidence_files, "--mapping", positions=positions)
+    merged_dir = run(
+        tmp_path, [merged], "--mapping", positions=positions, out="out_merged"
+    )
+    for name in ["epitopes.csv", "epicore_result.csv", "pep_cores_mapping.tsv"]:
         assert (several_dir / name).read_text() == (merged_dir / name).read_text()
 
 
-def test_mapping_keeps_input(tmp_path, evidence_files):
+def test_mapping_contains_samples_of_all_files(tmp_path, evidence_files):
     out_dir = run(tmp_path, evidence_files, "--mapping")
-    assert sorted(path.name for path in out_dir.glob("pep_cores_mapping*")) == [
-        "pep_cores_mapping_1_peptides.tsv",
-        "pep_cores_mapping_2_peptides.tsv",
+    assert [path.name for path in out_dir.glob("pep_cores_mapping*")] == [
+        "pep_cores_mapping.tsv"
     ]
-    for number, evidence_file in enumerate(evidence_files, 1):
-        mapped = read(out_dir / f"pep_cores_mapping_{number}_peptides.tsv")
-        assert list(mapped.columns[-3:]) == EPITOPE_COLUMNS
-        assert mapped.drop(columns=EPITOPE_COLUMNS).equals(read(evidence_file))
-        without_epitope = mapped["accessions"] == "missing"
-        assert (mapped.loc[without_epitope, EPITOPE_COLUMNS] == "").all(axis=None)
-        assert (mapped.loc[~without_epitope, EPITOPE_COLUMNS] != "").all(axis=None)
-
-    mapped = read(out_dir / "pep_cores_mapping_1_peptides.tsv")
-    assert mapped["entire_epitope_sequence"].to_list() == [
-        PROTEIN_B[20:34],
-        PROTEIN_A[2:16],
-        "",
-        PROTEIN_A[2:16],
+    mapped = read(out_dir / "pep_cores_mapping.tsv")
+    samples = mapped[["sample", "condition", "sequence"]].values.tolist()
+    assert sorted(samples) == [
+        ["S1", "X", PROTEIN_B[20:34]],
+        ["S1", "X", PROTEIN_A[3:16]],
+        ["S1", "X", PROTEIN_A[2:15]],
+        ["S1", "Y", PROTEIN_A[3:16]],
+        ["S2", "X", PROTEIN_A[3:16]],
     ]
-    assert mapped["proteome_occurrence"][0] == f"B:{PROTEIN_B[20:34]}:20-33"
-
-
-def test_one_file_keeps_output_names(tmp_path, evidence_files):
-    out_dir = run(tmp_path, evidence_files[:1], "--mapping")
-    names = {path.name for path in out_dir.iterdir()}
-    assert {"pep_cores_mapping.tsv", "pep_cores_mapping_1_peptides.tsv"} <= names
-
-
-def test_epitopes_per_sample(tmp_path, evidence_files):
-    out_dir = run(tmp_path, evidence_files)
-    assert (out_dir / "epitopes_per_sample.csv").read_text() == (
-        "sample,condition,consensus_epitopes\nS1,X,2\nS1,Y,1\nS2,X,1\nS3,X,0\n"
-    )
 
 
 @pytest.mark.parametrize("positions", [True, False])
@@ -130,15 +111,8 @@ def test_some_files_without_peptides(tmp_path, evidence_files, positions):
     expected_dir = run(
         tmp_path, evidence_files, "--mapping", positions=positions, out="expected"
     )
-    for name, expected in [
-        ("epitopes.csv", "epitopes.csv"),
-        ("pep_cores_mapping_1_peptides.tsv", "pep_cores_mapping_1_peptides.tsv"),
-        ("pep_cores_mapping_3_peptides.tsv", "pep_cores_mapping_2_peptides.tsv"),
-    ]:
-        assert (out_dir / name).read_text() == (expected_dir / expected).read_text()
-    mapped = read(out_dir / "pep_cores_mapping_2_empty.tsv")
-    assert mapped.empty
-    assert list(mapped.columns) == HEADER.split() + EPITOPE_COLUMNS
+    for name in ["epitopes.csv", "epicore_result.csv", "pep_cores_mapping.tsv"]:
+        assert (out_dir / name).read_text() == (expected_dir / name).read_text()
 
 
 @pytest.mark.parametrize("n_files", [1, 2])
@@ -151,16 +125,13 @@ def test_no_file_with_epitopes(tmp_path, n_files, rows, positions):
     assert pd.read_csv(out_dir / "epicore_result.csv").empty
     assert (out_dir / "length_distributions.html").exists()
     assert (out_dir / "epitope_intensity_hist.html").exists()
-    for number, file in enumerate(files, 1):
-        mapped = read(out_dir / f"pep_cores_mapping_{number}_{file.stem}.tsv")
-        assert mapped.drop(columns=EPITOPE_COLUMNS).equals(read(file))
-    if n_files == 1:
-        columns = read(out_dir / "pep_cores_mapping.tsv").columns
-        assert set(HEADER.split() + EPITOPE_COLUMNS) <= set(columns)
+    mapped = read(out_dir / "pep_cores_mapping.tsv")
+    assert mapped.empty
+    assert set(HEADER.split() + EPITOPE_COLUMNS) <= set(mapped.columns)
 
 
 def test_merge_proteomes(tmp_path, caplog):
-    one = write(tmp_path / "one.fasta", f">A first\n{PROTEIN_A}\n>DECOY_A\nVRSLI\n")
+    one = write(tmp_path / "one.fasta", f">A\nMKT\n>A\n{PROTEIN_A}\n")
     two = write(tmp_path / "two.fasta", f">A\n{PROTEIN_B}\n>B\n{PROTEIN_B}\n")
     with caplog.at_level(logging.WARNING):
         assert proteome_to_dict([one, one]) == {"A": PROTEIN_A}

@@ -7,12 +7,7 @@ import logging
 
 from . import __version__
 from epicore_utils.modules.compute_cores import compute_consensus_epitopes
-from epicore_utils.modules.map_result import (
-    count_epitopes,
-    gen_epitope_df,
-    map_evidence_files,
-    map_pep_core,
-)
+from epicore_utils.modules.map_result import map_pep_core, gen_epitope_df
 from epicore_utils.modules.visualize_protein import (
     plot_protein_landscape,
     plot_peptide_length_dist,
@@ -258,22 +253,9 @@ def generate_epicore_csv(
     )
     protein_df.to_csv(f"{ctx.obj.out_dir}/epicore_result.csv")
 
-    count_epitopes(
-        evidence_file, protein_df, ctx.obj.sample_column, ctx.obj.condition_column
-    ).to_csv(f"{ctx.obj.out_dir}/epitopes_per_sample.csv", index=False)
-
     if mapping:
-        mapped_dfs = map_evidence_files(evidence_file, protein_df, ctx.obj.delimiter)
-        for number, (path, mapped_df) in enumerate(zip(evidence_file, mapped_dfs), 1):
-            name = os.path.splitext(os.path.basename(path))[0]
-            mapped_df.write_csv(
-                f"{ctx.obj.out_dir}/pep_cores_mapping_{number}_{name}.tsv",
-                separator="\t",
-            )
-
-    if mapping and len(evidence_file) == 1:
         pep_cores_mapping = map_pep_core(
-            evidence_file[0],
+            evidence_file,
             protein_df,
             ctx.obj.seq_column,
             ctx.obj.protacc_column,

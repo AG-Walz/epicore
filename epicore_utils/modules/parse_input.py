@@ -184,20 +184,20 @@ def proteome_to_dict(proteomes: Union[str, Sequence[str]]) -> dict[str, str]:
         proteomes: The path or paths to the reference proteomes.
 
     Returns:
-        The reference proteomes as a dictionary. Decoys are skipped. If an
-        accession has different sequences, the first one is kept.
+        The reference proteomes as a dictionary. If an accession has different
+        sequences in several proteomes, the one of the first proteome is kept.
     """
     if isinstance(proteomes, str):
         proteomes = [proteomes]
     proteome_dict = {}
     for proteome in proteomes:
-        for protein in SeqIO.parse(proteome, "fasta"):
-            if protein.id.startswith("DECOY"):
-                continue
-            sequence = str(protein.seq)
-            if proteome_dict.setdefault(protein.id, sequence) != sequence:
+        sequences = {
+            protein.id: str(protein.seq) for protein in SeqIO.parse(proteome, "fasta")
+        }
+        for accession, sequence in sequences.items():
+            if proteome_dict.setdefault(accession, sequence) != sequence:
                 logger.warning(
-                    f"{protein.id} has different sequences in the reference proteome, the first one is used."
+                    f"{accession} has different sequences in the reference proteomes, the first one is used."
                 )
     return proteome_dict
 

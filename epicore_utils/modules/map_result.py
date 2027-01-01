@@ -5,17 +5,13 @@ the total intensity of that core epitope and the relative core intensity.
 
 import warnings
 import pandas as pd
-import polars as pl
-from typing import Sequence
+from typing import Sequence, Union
 
 warnings.simplefilter(action="ignore", category=pd.errors.PerformanceWarning)
 import logging
 
 logger = logging.getLogger(__name__)
-from epicore_utils.modules.parse_input import (
-    read_entire_id_output,
-    read_evidence_files,
-)
+from epicore_utils.modules.parse_input import read_entire_id_output
 
 
 def aggregate_series(series: pd.Series, delimiter: str) -> str:
@@ -48,123 +44,8 @@ def aggregate_series(series: pd.Series, delimiter: str) -> str:
         return delimiter.join(series)
 
 
-def explode_peptides(
-    protein_df: pd.DataFrame, columns: list[str], delimiter: str
-) -> pd.DataFrame:
-    """Reformat protein_df so every evidence file row is represented by one row.
-
-    Args:
-        protein_df: A pandas dataframe containing one protein per row.
-        columns: The columns with one value per peptide occurrence.
-        delimiter: The delimiter that separates multiple entries in one column.
-
-    Returns:
-        A pandas dataframe with the peptide_index as index. The values of all
-        peptide occurrences are sorted by accession and start position and
-        joined by the delimiter.
-    """
-    columns = ["start"] + columns + ["peptide_index"]
-    peptides_df = protein_df[["accession"] + columns].explode(columns)
-    peptides_df["peptide_index"] = (
-        peptides_df["peptide_index"]
-        .str.replace("[", "")
-        .str.replace("]", "")
-        .str.replace(" ", "")
-        .str.split(",")
-    )
-    peptides_df = peptides_df.explode(["peptide_index"])
-    peptides_df["start"] = peptides_df["start"].astype(int)
-    peptides_df = peptides_df.sort_values(by=["accession", "start"])
-    peptides_df["start"] = peptides_df["start"].astype(str)
-    return peptides_df.groupby("peptide_index").agg(delimiter.join)
-
-
-def map_evidence_files(
-    evidence_files: Sequence[str], protein_df: pd.DataFrame, delimiter: str
-) -> list[pl.DataFrame]:
-    """Add the epitopes to the unchanged rows of each evidence file.
-
-    Args:
-        evidence_files: The paths to the evidence files, in the order in which
-            they were parsed.
-        protein_df: A pandas dataframe containing one protein per row.
-        delimiter: The delimiter that separates multiple entries in one column
-            in the evidence file.
-
-    Returns:
-        One dataframe per evidence file with all its rows and three additional
-        columns, which are empty for rows without an epitope.
-    """
-    epitope_columns = {
-        "whole_epitopes_all": "entire_epitope_sequence",
-        "consensus_epitopes_all": "consensus_epitope_sequence",
-        "proteome_occurrence": "proteome_occurrence",
-    }
-    epitopes_df = explode_peptides(protein_df, list(epitope_columns), delimiter)
-    epitopes_df = pl.DataFrame(
-        {"peptide_index": epitopes_df.index.to_list()}
-        | {name: epitopes_df[col].to_list() for col, name in epitope_columns.items()},
-        schema_overrides={name: pl.String for name in epitope_columns.values()},
-    ).with_columns(pl.col("peptide_index").cast(pl.Int64))
-
-    return [
-        evidence_df.drop(epitope_columns.values(), strict=False)
-        .join(epitopes_df, on="peptide_index", how="left", maintain_order="left")
-        .drop("peptide_index")
-        for evidence_df in read_evidence_files(evidence_files)
-    ]
-
-
-def count_epitopes(
-    evidence_files: Sequence[str],
-    protein_df: pd.DataFrame,
-    sample_column: str,
-    condition_column: str,
-) -> pd.DataFrame:
-    """Count the unique consensus epitopes of each sample.
-
-    Args:
-        evidence_files: The paths to the evidence files.
-        protein_df: A pandas dataframe containing one protein per row.
-        sample_column: The header of the column containing the sample
-            information.
-        condition_column: The header of the column containing the condition
-            information.
-
-    Returns:
-        A pandas dataframe with the number of unique pairs of whole and
-        consensus sequence for each sample and condition in the evidence files.
-    """
-    samples_df = pl.concat(
-        evidence_df.select(
-            pl.col(sample_column).cast(pl.String).alias("sample"),
-            pl.col(condition_column).cast(pl.String).alias("condition"),
-        )
-        for evidence_df in read_evidence_files(evidence_files)
-    ).unique(maintain_order=True)
-
-    group_columns = {
-        "grouped_peptides_sample": "sample",
-        "grouped_peptides_condition": "condition",
-    }
-    epitope_columns = ["whole_epitopes", "consensus_epitopes"]
-    epitopes_df = (
-        protein_df[epitope_columns + list(group_columns)]
-        .explode(epitope_columns + list(group_columns))
-        .explode(list(group_columns))
-        .drop_duplicates()
-        .rename(columns=group_columns)
-    )
-    n_epitopes = epitopes_df.groupby(["sample", "condition"]).size().to_dict()
-    samples = samples_df.rows()
-    return pd.DataFrame(
-        [(*sample, n_epitopes.get(sample, 0)) for sample in samples],
-        columns=["sample", "condition", "consensus_epitopes"],
-    )
-
-
 def map_pep_core(
-    evidence_file: str,
+    evidence_files: Union[str, Sequence[str]],
     protein_df: pd.DataFrame,
     seq_column: str,
     protacc_column: str,
@@ -175,10 +56,10 @@ def map_pep_core(
     mod_pattern: str,
     proteome_dict: dict[str, str],
 ) -> pd.DataFrame:
-    """Map computed consensus epitope groups to the input evidence_file.
+    """Map computed consensus epitope groups to the input evidence files.
 
     Args:
-        evidence_file: The string of the path to the evidence file.
+        evidence_files: The path or paths to the evidence files.
         protein_df: A pandas dataframe containing one protein per row.
         seq_column: The string of the header of the column containing
             peptide sequence information in the evidence file.
@@ -196,7 +77,7 @@ def map_pep_core(
             modifications
 
     Returns:
-        The evidence_file with four additional columns containing the whole and
+        The rows of all evidence files with four additional columns containing the whole and
         core sequence and total and relative intensity of each consensus
         epitope group, to which the peptide of the row belongs.
 
@@ -204,21 +85,82 @@ def map_pep_core(
         Exception: If the mappings are contradictory.
     """
 
-    # read in entire evidence file
-    evidence_file_df = read_entire_id_output(evidence_file, False)
+    # read in entire evidence files, files without peptides must not affect the data types
+    if isinstance(evidence_files, str):
+        evidence_files = [evidence_files]
+    evidence_dfs = [read_entire_id_output(path, False) for path in evidence_files]
+    evidence_dfs = [df for df in evidence_dfs if not df.empty] or evidence_dfs[:1]
+    evidence_file_df = pd.concat(evidence_dfs, ignore_index=True)
     in_cols = evidence_file_df.columns.values
 
-    columns = [
-        "end",
-        "whole_epitopes_all",
-        "consensus_epitopes_all",
-        "proteome_occurrence",
-    ]
     if intensity_column:
-        columns[1:1] = ["intensity"]
-        columns[-1:-1] = ["core_epitopes_intensity_all", "relative_core_intensity_all"]
+        protein_df = protein_df[
+            [
+                "accession",
+                "start",
+                "end",
+                "intensity",
+                "whole_epitopes_all",
+                "consensus_epitopes_all",
+                "core_epitopes_intensity_all",
+                "relative_core_intensity_all",
+                "proteome_occurrence",
+                "peptide_index",
+            ]
+        ]
+    else:
+        protein_df = protein_df[
+            [
+                "accession",
+                "start",
+                "end",
+                "whole_epitopes_all",
+                "consensus_epitopes_all",
+                "proteome_occurrence",
+                "peptide_index",
+            ]
+        ]
 
-    protein_df = explode_peptides(protein_df, columns, delimiter)
+    # reformat protein_df so every peptide sequence is represented by one row
+    if intensity_column:
+        protein_df = protein_df.explode(
+            [
+                "start",
+                "end",
+                "intensity",
+                "whole_epitopes_all",
+                "consensus_epitopes_all",
+                "core_epitopes_intensity_all",
+                "relative_core_intensity_all",
+                "proteome_occurrence",
+                "peptide_index",
+            ]
+        )
+    else:
+        protein_df = protein_df.explode(
+            [
+                "start",
+                "end",
+                "whole_epitopes_all",
+                "consensus_epitopes_all",
+                "proteome_occurrence",
+                "peptide_index",
+            ]
+        )
+
+    # prepare protein_df
+    protein_df["peptide_index"] = (
+        protein_df["peptide_index"]
+        .str.replace("[", "")
+        .str.replace("]", "")
+        .str.replace(" ", "")
+        .str.split(",")
+    )
+    protein_df = protein_df.explode(["peptide_index"])
+    protein_df["start"] = protein_df["start"].astype(int)
+    protein_df = protein_df.sort_values(by=["accession", "start"])
+    protein_df["start"] = protein_df["start"].astype(str)
+    protein_df = protein_df.groupby("peptide_index").agg(delimiter.join)
 
     # prepare peptide_df
     if ("start" in evidence_file_df.columns) and (
