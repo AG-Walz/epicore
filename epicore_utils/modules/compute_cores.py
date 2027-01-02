@@ -9,6 +9,34 @@ import pandas as pd
 import multiprocessing as mp
 from multiprocessing import cpu_count
 
+PEPTIDE_GROUP_COLUMNS = [
+    "accession",
+    "sequence",
+    "start",
+    "end",
+    "peptide_index",
+    "sample",
+    "condition",
+    "grouped_peptides_start",
+    "grouped_peptides_end",
+    "grouped_peptides_sequence",
+    "grouped_peptides_sample",
+    "grouped_peptides_condition",
+    "sequence_group_mapping",
+    "landscape",
+    "whole_epitopes",
+    "whole_epitopes_all",
+]
+CONSENSUS_COLUMNS = [
+    "consensus_epitopes",
+    "consensus_epitopes_all",
+    "core_epitopes_start",
+    "core_epitopes_end",
+    "core_epitopes_start_all",
+    "core_epitopes_end_all",
+    "proteome_occurrence",
+]
+
 
 def included_lookback(
     current_group: dict[str, list],
@@ -962,6 +990,11 @@ def compute_consensus_epitopes(
         The protein_df containing for each protein the core and whole sequence
         of each of its consensus epitope groups.
     """
+    if protein_df.empty:
+        return pd.DataFrame(
+            columns=PEPTIDE_GROUP_COLUMNS + CONSENSUS_COLUMNS, dtype=object
+        )
+
     # group peptides
     protein_df = parallelized_apply(
         reorder_peptides, protein_df, function_args=[intensity_column]
@@ -1011,26 +1044,7 @@ def compute_consensus_epitopes(
             ]
         ]
         protein_df = group_refinement(protein_df, proteome_dict)
-    protein_df = protein_df[
-        [
-            "accession",
-            "sequence",
-            "start",
-            "end",
-            "peptide_index",
-            "sample",
-            "condition",
-            "grouped_peptides_start",
-            "grouped_peptides_end",
-            "grouped_peptides_sequence",
-            "grouped_peptides_sample",
-            "grouped_peptides_condition",
-            "sequence_group_mapping",
-            "landscape",
-            "whole_epitopes",
-            "whole_epitopes_all",
-        ]
-    ]
+    protein_df = protein_df[PEPTIDE_GROUP_COLUMNS]
 
     # compute consensus sequences
     protein_df = get_consensus_epitopes_protein(protein_df, min_epi_len)

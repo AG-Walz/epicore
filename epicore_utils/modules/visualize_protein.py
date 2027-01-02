@@ -173,7 +173,7 @@ def plot_core_mapping_peptides_hist(epitope_df: pd.DataFrame) -> plt.figure:
     n_peps = epitope_df["grouped_peptides_sequence"].apply(
         lambda sequences: len(set(ast.literal_eval(sequences)))
     )
-    ax.hist(n_peps, bins=np.arange(1, max(n_peps) + 2, 1))
+    ax.hist(n_peps, bins=np.arange(1, max(n_peps, default=1) + 2, 1))
     ax.set_yscale("log")
     ax.set_xlabel("Number of peptides contributing to a consensus sequence")
     ax.set_ylabel("Count")

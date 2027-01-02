@@ -12,7 +12,7 @@ import os
 import itertools
 import polars as pl
 from multiprocessing import cpu_count, get_context
-from typing import Union
+from typing import Sequence, Union
 
 import logging
 
@@ -68,8 +68,31 @@ def read_entire_id_output(
     return peptides_df
 
 
+def read_evidence_files(evidence_files: Union[str, Sequence[str]]) -> list[pl.DataFrame]:
+    """Read in evidence files with a peptide_index that is unique over all files.
+
+    Args:
+        evidence_files: The path or paths to the evidence files.
+
+    Returns:
+        One polars dataframe per evidence file. The column peptide_index is the
+        row number, counted over all files.
+    """
+    if isinstance(evidence_files, str):
+        evidence_files = [evidence_files]
+    evidence_dfs = []
+    offset = 0
+    for evidence_file in evidence_files:
+        evidence_df = read_entire_id_output(evidence_file, True)
+        evidence_dfs.append(
+            evidence_df.with_columns(pl.col("peptide_index").cast(pl.Int64) + offset)
+        )
+        offset += len(evidence_df)
+    return evidence_dfs
+
+
 def read_id_output(
-    id_output: str,
+    evidence_files: Union[str, Sequence[str]],
     seq_column: str,
     protacc_column: str,
     intensity_column: str,
@@ -78,12 +101,11 @@ def read_id_output(
     delimiter: str,
     sample_column: str,
     condition_column: str,
-    polars: bool,
-) -> Union[pd.DataFrame, pl.DataFrame]:
-    """Read in the evidence file.
+) -> pl.DataFrame:
+    """Read in the peptides of all evidence files.
 
     Args:
-        id_output: The string of the path to the evidence file.
+        evidence_files: The path or paths to the evidence files.
         seq_column: The string of the header of the column containing
             peptide sequence information in the evidence file.
         protacc_column: The string of the header of the column containing
@@ -104,127 +126,55 @@ def read_id_output(
     Returns:
         A polars dataframe containing the columns sequence, protein accession,
         peptides intensity, sample, condition and optional the columns start
-        and end of the input evidence file.
+        and end of all input evidence files.
 
     Raises:
-        Exception: If the file type of the provided evidence file is not
+        Exception: If the file type of a provided evidence file is not
             supported.
-        Exception: If the provided column does not exist in the provided
+        Exception: If the provided column does not exist in a provided
             evidence file.
         Exception: If a mandatory column header is not provided.
     """
-    peptides_df = read_entire_id_output(id_output, True)
-    # check that the mandatory headers are provided and all provided column
-    # headers are part of the evidence file
-    if seq_column not in peptides_df.columns:
-        if seq_column:
+    if isinstance(evidence_files, str):
+        evidence_files = [evidence_files]
+    mandatory_columns = {
+        "peptide sequences": seq_column,
+        "protein accessions": protacc_column,
+        "samples": sample_column,
+        "conditions": condition_column,
+    }
+    for content, column in mandatory_columns.items():
+        if not column:
             raise Exception(
-                "The header {} does not exist in the provided \
-                            evidence file. Please provide the correct header.".format(
-                    seq_column
-                )
+                f"The header for the column containing the {content} in the "
+                "evidence file is mandatory. Please provide the correct header name."
             )
-        else:
-            raise Exception("The header for the column containing the peptide \
-                            sequences in the evidence file is mandatory. \
-                            Please provide the correct header name.")
-    if protacc_column not in peptides_df.columns:
-        if protacc_column:
-            raise Exception(
-                "The header {} does not exist in the provided \
-                            evidence file. Please provide the correct header.".format(
-                    protacc_column
-                )
-            )
-        else:
-            raise Exception("The header for the column containing the protein \
-                            accessions in the evidence file is mandatory. \
-                            Please provide the correct header name.")
-    if (intensity_column not in peptides_df.columns) and intensity_column:
-        raise Exception(
-            "The header {} does not exist in the provided \
-                            evidence file. Please provide the correct header.".format(
-                intensity_column
-            )
-        )
-    if (start_column not in peptides_df.columns) and start_column:
-        raise Exception(
-            "The header {} does not exist in the provided \
-                            evidence file. Please provide the correct header.".format(
-                start_column
-            )
-        )
-    if (end_column not in peptides_df.columns) and end_column:
-        raise Exception(
-            "The header {} does not exist in the provided \
-                            evidence file. Please provide the correct header.".format(
-                end_column
-            )
-        )
 
-    # read in evidence file (start, stop position and intensity only when
-    # provided)
+    # start, stop position and intensity are only used when provided
+    list_columns = [protacc_column]
     if start_column and end_column:
-        if intensity_column:
-            peptides_df = peptides_df.select(
-                protacc_column,
-                seq_column,
-                intensity_column,
-                "peptide_index",
-                start_column,
-                end_column,
-                sample_column,
-                condition_column,
-            )
-        else:
-            peptides_df = peptides_df.select(
-                protacc_column,
-                seq_column,
-                "peptide_index",
-                start_column,
-                end_column,
-                sample_column,
-                condition_column,
-            )
+        list_columns += [start_column, end_column]
+    columns = [seq_column, sample_column, condition_column] + list_columns
+    if intensity_column:
+        columns.append(intensity_column)
 
-        # split if peptide occurs multiple times in proteome
-        peptides_df = peptides_df.with_columns(pl.col(start_column).cast(pl.String))
-        peptides_df = peptides_df.with_columns(pl.col(end_column).cast(pl.String))
-        peptides_df = peptides_df.with_columns(
-            (pl.col(start_column).str.split(delimiter).alias(start_column))
+    peptides_dfs = []
+    for evidence_file, evidence_df in zip(
+        evidence_files, read_evidence_files(evidence_files)
+    ):
+        for column in columns + [start_column, end_column]:
+            if column and column not in evidence_df.columns:
+                raise Exception(
+                    f"The header {column} does not exist in the evidence file "
+                    f"{evidence_file}. Please provide the correct header."
+                )
+        peptides_dfs.append(
+            evidence_df.select("peptide_index", pl.col(columns).cast(pl.String))
         )
-        peptides_df = peptides_df.with_columns(
-            (pl.col(end_column).str.split(delimiter).alias(end_column))
-        )
-        peptides_df = peptides_df.with_columns(
-            (pl.col(protacc_column).str.split(delimiter).alias(protacc_column))
-        )
+    peptides_df = pl.concat(peptides_dfs).drop_nulls(protacc_column)
 
-    else:
-        if intensity_column:
-            peptides_df = peptides_df.select(
-                protacc_column,
-                seq_column,
-                intensity_column,
-                "peptide_index",
-                sample_column,
-                condition_column,
-            )
-        else:
-            peptides_df = peptides_df.select(
-                protacc_column,
-                seq_column,
-                "peptide_index",
-                sample_column,
-                condition_column,
-            )
-
-        # split accessions if peptide occurs multiple times in proteome
-        peptides_df = peptides_df.with_columns(
-            (pl.col(protacc_column).str.split(delimiter)).alias(protacc_column)
-        )
-
-    return peptides_df
+    # split if peptide occurs multiple times in proteome
+    return peptides_df.with_columns(pl.col(list_columns).str.split(delimiter))
 
 
 def proteome_to_dict(proteome: str) -> dict[str, str]:
@@ -529,6 +479,19 @@ def prot_pep_link(
         Exception: If a peptide does not occur in the protein to which it is
             mapped.
     """
+    if peptides_df.is_empty():
+        columns = [
+            "sequence",
+            "start",
+            "end",
+            "peptide_index",
+            "sample",
+            "condition",
+        ]
+        return pl.DataFrame(
+            schema={"accession": pl.String}
+            | {column: pl.List(pl.String) for column in columns}
+        )
 
     if intensity_column:
         proteins = pd.DataFrame(
@@ -546,7 +509,7 @@ def prot_pep_link(
         proteins_df = proteins_df.with_columns(pl.col("start").cast(pl.Int64))
 
         proteins_df = proteins_df.group_by(
-            "sequence", "accessions", "sample", "condition"
+            "sequence", "accessions", "sample", "condition", maintain_order=True
         ).agg(pl.col("start"), pl.col("end"), pl.col("peptide_index"))
 
         proteins_df = proteins_df.with_columns(pl.col("end").cast(pl.List(pl.Int64)))
@@ -608,7 +571,7 @@ def prot_pep_link(
         proteins_df = proteins_df.explode(
             "start", "end", "peptide_index", "sequence", "sample", "condition"
         )
-        proteins_df = proteins_df.group_by("accessions").agg(
+        proteins_df = proteins_df.group_by("accessions", maintain_order=True).agg(
             pl.col("sequence"),
             pl.col("start"),
             pl.col("end"),
@@ -623,7 +586,7 @@ def prot_pep_link(
 
 
 def parse_input(
-    evidence_file: str,
+    evidence_files: Union[str, Sequence[str]],
     seq_column: str,
     protacc_column: str,
     intensity_column: str,
@@ -635,10 +598,10 @@ def parse_input(
     sample_column: str,
     condition_column: str,
 ) -> tuple[pd.DataFrame, int, float]:
-    """Parse the evidence file.
+    """Parse the evidence files.
 
     Args:
-        evidence_file: The string of the path to the evidence file.
+        evidence_files: The path or paths to the evidence files.
         seq_column: The string of the header of the column containing
             peptide sequence information in the evidence file.
         protacc_column: The string of the header of the column containing
@@ -664,7 +627,7 @@ def parse_input(
         of the evidence file.
     """
     peptides_df = read_id_output(
-        evidence_file,
+        evidence_files,
         seq_column,
         protacc_column,
         intensity_column,
@@ -673,7 +636,6 @@ def parse_input(
         delimiter,
         sample_column,
         condition_column,
-        True,
     )
     peptides_df = peptides_df.rename(
         {
@@ -719,7 +681,7 @@ def parse_input(
             )
         )
         peptides_df = peptides_df.group_by(
-            ["accessions", "sequence", "sample", "condition"]
+            ["accessions", "sequence", "sample", "condition"], maintain_order=True
         ).agg(
             pl.col("start").first(),
             pl.col("end").first(),
@@ -727,7 +689,7 @@ def parse_input(
         )
     else:
         peptides_df = peptides_df.group_by(
-            ["accessions", "sequence", "sample", "condition"]
+            ["accessions", "sequence", "sample", "condition"], maintain_order=True
         ).agg(pl.col("peptide_index"))
     peptides_df = peptides_df.with_columns(
         pl.col("accessions").list.gather(

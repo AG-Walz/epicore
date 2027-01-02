@@ -5,6 +5,7 @@ the total intensity of that core epitope and the relative core intensity.
 
 import warnings
 import pandas as pd
+from typing import Sequence, Union
 
 warnings.simplefilter(action="ignore", category=pd.errors.PerformanceWarning)
 import logging
@@ -44,7 +45,7 @@ def aggregate_series(series: pd.Series, delimiter: str) -> str:
 
 
 def map_pep_core(
-    evidence_file: str,
+    evidence_files: Union[str, Sequence[str]],
     protein_df: pd.DataFrame,
     seq_column: str,
     protacc_column: str,
@@ -55,10 +56,10 @@ def map_pep_core(
     mod_pattern: str,
     proteome_dict: dict[str, str],
 ) -> pd.DataFrame:
-    """Map computed consensus epitope groups to the input evidence_file.
+    """Map computed consensus epitope groups to the input evidence files.
 
     Args:
-        evidence_file: The string of the path to the evidence file.
+        evidence_files: The path or paths to the evidence files.
         protein_df: A pandas dataframe containing one protein per row.
         seq_column: The string of the header of the column containing
             peptide sequence information in the evidence file.
@@ -76,7 +77,7 @@ def map_pep_core(
             modifications
 
     Returns:
-        The evidence_file with four additional columns containing the whole and
+        The rows of all evidence files with four additional columns containing the whole and
         core sequence and total and relative intensity of each consensus
         epitope group, to which the peptide of the row belongs.
 
@@ -84,8 +85,12 @@ def map_pep_core(
         Exception: If the mappings are contradictory.
     """
 
-    # read in entire evidence file
-    evidence_file_df = read_entire_id_output(evidence_file, False)
+    # read in entire evidence files, files without peptides must not affect the data types
+    if isinstance(evidence_files, str):
+        evidence_files = [evidence_files]
+    evidence_dfs = [read_entire_id_output(path, False) for path in evidence_files]
+    evidence_dfs = [df for df in evidence_dfs if not df.empty] or evidence_dfs[:1]
+    evidence_file_df = pd.concat(evidence_dfs, ignore_index=True)
     in_cols = evidence_file_df.columns.values
 
     if intensity_column:

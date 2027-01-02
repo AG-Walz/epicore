@@ -27,7 +27,7 @@ epicore --reference_proteome <PROTEOME_FILE> --out_dir <OUT_DIR> \
     [--mapping] [--QC] [--max_group_len <MAX_GROUP_LEN>]
 ```
 
-Replace ```<EVIDENCE_FILE>``` with the path to your evidence file and ```<PROTEOME_FILE>``` with the path to a protein database containing all protein accessions included in the evidence file. You can find more detailed information about the input data [here](#input). This command runs epicore in default mode. Find out more about the different modes here [here](#workflow).
+Replace ```<EVIDENCE_FILE>``` with the path to your evidence file and ```<PROTEOME_FILE>``` with the path to a protein database containing all protein accessions included in the evidence file. You can find more detailed information about the input data [here](#input). Repeat ```--evidence_file``` to use several evidence files in one run, e.g. ```--evidence_file sample_1.tsv --evidence_file sample_2.tsv```. Epicore then computes one common set of consensus epitopes. All evidence files use the same proteome file. This command runs epicore in default mode. Find out more about the different modes here [here](#workflow).
 
 To visualize the landscape of a protein you can use the following command:
 ```bash
@@ -42,6 +42,8 @@ Replace ```<EPICORE_RESULT>``` with the file epicore_result.csv, which can be ge
 The description of all input parameters for the generate-epicore-csv command can be found in the table below. Parameters enclosed in square brackets are optional. The tool supports any output that contains a sequence, protein accession, sample and condition column. Required input parameters are highlighted with *.
 | Parameter | Default | Description |
 | --- | --- | --- |
+| * ```reference_proteome``` | None | Path to a [proteome file](#proteome-file). |
+| * ```evidence_file``` | None | Path to an [evidence file](#evidence-file). Can be specified several times. |
 | * ```seq_column``` | None | Defines the column header in the input evidence file corresponding to the column containing the peptide sequences. |
 | * ```protacc_column``` | None | Defines the column header in the input evidence file corresponding to the column containing the protein accessions. |
 | * ```sample_column``` | None | Defines the column header in the input evidence file corresponding to the column containing the sample information.|
@@ -62,7 +64,7 @@ The description of all input parameters for the generate-epicore-csv command can
 For the plot-landscape command, --protacc specifies proteins for which a consensus landscape is visualized. Separate multiple parameters with commas. 
 
 #### evidence file
-The evidence file is the output file of a search engine. The following file types are supported: csv, tsv, xlsx.
+The evidence file is the output file of a search engine. The following file types are supported: csv, tsv, xlsx. If several evidence files are specified, each of them has to contain all specified columns. Evidence files that contain only a header are allowed.
 
 #### proteome file
 The proteome file should contain all proteins that appear in the protein accession column of the evidence file. The file has to be in FASTA format. 
@@ -109,7 +111,7 @@ The csv contains one protein per row. The different columns contain the followin
 | sequence | A list of sequences of peptides mapped to the protein. |
 | start | A list containing the start positions of the peptides in the protein. | 
 | end | A list containing the end positions of the peptides in the protein. | 
-| peptide_index | A list containing the row number of the peptides in the evidence file. | 
+| peptide_index | A list containing the row number of the peptides in the evidence file. With several evidence files the rows are counted over all files. | 
 | sample | A list containing the sample of the peptides in the protein. | 
 | condition | A list containing the condition of the peptides in the protein. | 
 | grouped peptides start | The start positions of all peptides summarized into groups. |
@@ -125,7 +127,7 @@ The csv contains one protein per row. The different columns contain the followin
 | proteome_occurrence |  A list containing the occurrences of the consensus sequences in the protein.  |
 
 #### pep_cores_mapping.tsv
-The pep_cores_mapping.tsv contains all the information from the initial evidence file. In addition there are the following columns:
+The pep_cores_mapping.tsv contains all the information from the initial evidence file. With several evidence files it contains the peptides of all of them. In addition there are the following columns:
 | column | description |
 | --- | --- |
 | entire_epitope_sequence | A list of all peptide groups to which the peptide of the row contributes.|
