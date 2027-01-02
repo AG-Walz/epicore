@@ -177,28 +177,19 @@ def read_id_output(
     return peptides_df.with_columns(pl.col(list_columns).str.split(delimiter))
 
 
-def proteome_to_dict(proteomes: Union[str, Sequence[str]]) -> dict[str, str]:
-    """Read reference proteomes into one dictionary.
+def proteome_to_dict(proteome: str) -> dict[str, str]:
+    """Read reference proteome into dictionary.
 
     Args:
-        proteomes: The path or paths to the reference proteomes.
+        proteome: The string of the path to the reference proteome.
 
     Returns:
-        The reference proteomes as a dictionary. If an accession has different
-        sequences in several proteomes, the one of the first proteome is kept.
+        The reference proteome as a dictionary.
     """
-    if isinstance(proteomes, str):
-        proteomes = [proteomes]
     proteome_dict = {}
-    for proteome in proteomes:
-        sequences = {
-            protein.id: str(protein.seq) for protein in SeqIO.parse(proteome, "fasta")
-        }
-        for accession, sequence in sequences.items():
-            if proteome_dict.setdefault(accession, sequence) != sequence:
-                logger.warning(
-                    f"{accession} has different sequences in the reference proteomes, the first one is used."
-                )
+    proteome = SeqIO.parse(open(proteome), "fasta")
+    for protein in proteome:
+        proteome_dict[protein.id] = str(protein.seq)
     return proteome_dict
 
 

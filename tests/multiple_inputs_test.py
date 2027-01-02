@@ -1,11 +1,8 @@
-import logging
-
 import pandas as pd
 import pytest
 from click.testing import CliRunner
 
 from epicore_utils.epicore_main import main
-from epicore_utils.modules.parse_input import proteome_to_dict
 
 PROTEIN_A = "MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRV"
 PROTEIN_B = "GDGTQDNLSGAEKAVQVKVKALPDAQFEVVHSLAKWKRQT"
@@ -45,13 +42,13 @@ def write(path, content):
     return path
 
 
-def run(tmp_path, evidence_files, *args, proteomes=None, positions=True, out="out"):
-    if proteomes is None:
-        proteome = f">A\n{PROTEIN_A}\n>B\n{PROTEIN_B}\n"
-        proteomes = [write(tmp_path / "proteome.fasta", proteome)]
+def run(tmp_path, evidence_files, *args, positions=True, out="out"):
+    proteome = write(
+        tmp_path / "proteome.fasta", f">A\n{PROTEIN_A}\n>B\n{PROTEIN_B}\n"
+    )
     out_dir = tmp_path / out
-    command = [f"--reference_proteome={proteome}" for proteome in proteomes]
-    command += ["--out_dir", str(out_dir), "generate-epicore-csv"]
+    command = ["--reference_proteome", str(proteome), "--out_dir", str(out_dir)]
+    command += ["generate-epicore-csv"]
     command += [f"--evidence_file={evidence_file}" for evidence_file in evidence_files]
     command += ["--seq_column", "sequence", "--protacc_column", "accessions"]
     command += ["--sample_column", "sample", "--condition_column", "condition"]
@@ -128,28 +125,6 @@ def test_no_file_with_epitopes(tmp_path, n_files, rows, positions):
     mapped = read(out_dir / "pep_cores_mapping.tsv")
     assert mapped.empty
     assert set(HEADER.split() + EPITOPE_COLUMNS) <= set(mapped.columns)
-
-
-def test_merge_proteomes(tmp_path, caplog):
-    one = write(tmp_path / "one.fasta", f">A\nMKT\n>A\n{PROTEIN_A}\n")
-    two = write(tmp_path / "two.fasta", f">A\n{PROTEIN_B}\n>B\n{PROTEIN_B}\n")
-    with caplog.at_level(logging.WARNING):
-        assert proteome_to_dict([one, one]) == {"A": PROTEIN_A}
-        assert not caplog.records
-        assert proteome_to_dict([one, two]) == {"A": PROTEIN_A, "B": PROTEIN_B}
-    assert len(caplog.records) == 1
-    assert "A has different sequences" in caplog.text
-
-
-def test_several_proteomes(tmp_path, evidence_files):
-    proteomes = [
-        write(tmp_path / "a.fasta", f">A\n{PROTEIN_A}\n"),
-        write(tmp_path / "b.fasta", f">B\n{PROTEIN_B}\n"),
-    ]
-    several_dir = run(tmp_path, evidence_files, proteomes=proteomes)
-    one_dir = run(tmp_path, evidence_files, out="out_one")
-    several, one = (path / "epitopes.csv" for path in (several_dir, one_dir))
-    assert several.read_text() == one.read_text()
 
 
 def test_missing_column_names_file(tmp_path, evidence_files):

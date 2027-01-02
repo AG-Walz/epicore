@@ -56,8 +56,8 @@ class InputParameter(object):
             containing the end position of peptides in proteins.
         html (bool, optional): Boolean indicating if a html version of the
             plots should be generated.
-        proteome_dict (dict): The specified fastas loaded in a dictionary.
-        reference_proteome (tuple): Paths to the specified proteomes.
+        proteome_dict (dict): The specified fasta loaded in a dictionary.
+        reference_proteome (str): Path to the specified proteome.
         sample_column (str): The header of the sample column.
         strict (bool, optional): Boolean indicating if the strict mode should be
             run.
@@ -122,9 +122,7 @@ class InputParameter(object):
 
 @click.version_option(__version__, "--version", "-V")
 @click.group()
-@click.option(
-    "--reference_proteome", type=click.Path(exists=True), required=True, multiple=True
-)
+@click.option("--reference_proteome", type=click.Path(exists=True), required=True)
 @click.option("--out_dir", type=click.Path(), required=True)
 @click.pass_context
 def main(ctx, reference_proteome, out_dir):
@@ -213,7 +211,7 @@ def generate_epicore_csv(
     )
     logger.info(f"Starting epicore run (version: {__version__}) ")
     logger.info(
-        f"Parameter: min_epi_length:{min_epi_length}, min_overlap:{min_overlap}, max_step_size:{max_step_size}, max_group_len:{max_group_len}, strict:{strict}, evidence_file:{', '.join(evidence_file)}, fasta_file:{', '.join(ctx.obj.reference_proteome)}, included:{included}, QC:{qc}"
+        f"Parameter: min_epi_length:{min_epi_length}, min_overlap:{min_overlap}, max_step_size:{max_step_size}, max_group_len:{max_group_len}, strict:{strict}, evidence_file:{', '.join(evidence_file)}, fasta_file:{ctx.obj.reference_proteome}, included:{included}, QC:{qc}"
     )
 
     # ----------------------
